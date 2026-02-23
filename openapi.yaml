@@ -1,0 +1,644 @@
+openapi: 3.0.3
+info:
+  title: ClickUp Dashboard – ClickUp API v2 規格
+  description: |
+    本規格描述 **clickup-dashboard** 前端應用所使用的 ClickUp REST API v2 端點。
+    clickup-dashboard 是一個純 HTML / CSS / Vanilla JavaScript 的單頁任務看板，
+    透過以下端點讀取 Workspace、Space、Folder、List 及 Task 資料，並以
+    列表視圖（List View）及看板視圖（Kanban View）呈現。
+
+    ## 認證
+    所有請求需在 `Authorization` Header 帶入 ClickUp **Personal API Token**。
+
+    ## 基底 URL
+    `https://api.clickup.com/api/v2`
+
+    ## 參考來源
+    - 原始碼：[fma0525/clickup-dashboard](https://github.com/fma0525/clickup-dashboard)
+    - ClickUp API 文件：https://clickup.com/api
+  version: 1.0.0
+  contact:
+    name: fma0525
+    url: https://github.com/fma0525/clickup-dashboard
+
+servers:
+  - url: https://api.clickup.com/api/v2
+    description: ClickUp REST API v2
+
+security:
+  - ApiToken: []
+
+tags:
+  - name: Workspaces
+    description: Workspace（Team）相關端點
+  - name: Spaces
+    description: Space 相關端點
+  - name: Folders
+    description: Folder 相關端點
+  - name: Lists
+    description: List 相關端點
+  - name: Tasks
+    description: Task 相關端點
+
+paths:
+
+  # ── Workspaces ───────────────────────────────────────────────────────────────
+  /team:
+    get:
+      operationId: getWorkspaces
+      tags: [Workspaces]
+      summary: 取得所有 Workspace
+      description: |
+        回傳目前 API Token 有權限存取的所有 Workspace（ClickUp 內部稱 Team）。
+        clickup-dashboard 使用此端點做初始驗證，並自動選用第一個 Workspace。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceList"
+              example:
+                teams:
+                  - id: "1234567"
+                    name: "My Company"
+                    color: "#7B68EE"
+                    avatar: null
+                    members:
+                      - user:
+                          id: 99
+                          username: "alice"
+                          email: "alice@example.com"
+                          profilePicture: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Spaces ───────────────────────────────────────────────────────────────────
+  /team/{teamId}/space:
+    get:
+      operationId: getSpaces
+      tags: [Spaces]
+      summary: 取得 Workspace 內所有 Space
+      description: 回傳指定 Workspace 下的所有 Space 清單，不含已封存的 Space。
+      parameters:
+        - $ref: "#/components/parameters/teamId"
+        - name: archived
+          in: query
+          description: 是否包含已封存項目，固定帶 `false`
+          required: false
+          schema:
+            type: string
+            enum: ["false", "true"]
+            default: "false"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceList"
+              example:
+                spaces:
+                  - id: "11111"
+                    name: "Engineering"
+                    private: false
+                    statuses:
+                      - id: "s1"
+                        status: "to do"
+                        color: "#6b7280"
+                        orderindex: 0
+                        type: "open"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ── Folders ──────────────────────────────────────────────────────────────────
+  /space/{spaceId}/folder:
+    get:
+      operationId: getFolders
+      tags: [Folders]
+      summary: 取得 Space 內所有 Folder
+      description: |
+        回傳指定 Space 下的 Folder 清單（不含封存）。
+        clickup-dashboard 遍歷每個 Folder，再往下取得 Folder 內的 List。
+      parameters:
+        - $ref: "#/components/parameters/spaceId"
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["false", "true"]
+            default: "false"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FolderList"
+              example:
+                folders:
+                  - id: "22222"
+                    name: "Q2 Projects"
+                    lists:
+                      - id: "33333"
+                        name: "Backend"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Lists ────────────────────────────────────────────────────────────────────
+  /folder/{folderId}/list:
+    get:
+      operationId: getListsInFolder
+      tags: [Lists]
+      summary: 取得 Folder 內所有 List
+      description: 回傳指定 Folder 下的 List 清單（不含封存）。
+      parameters:
+        - $ref: "#/components/parameters/folderId"
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["false", "true"]
+            default: "false"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCollection"
+              example:
+                lists:
+                  - id: "33333"
+                    name: "Backend"
+                    orderindex: 0
+                    status: null
+                    priority: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /space/{spaceId}/list:
+    get:
+      operationId: getFolderlessLists
+      tags: [Lists]
+      summary: 取得 Space 內無 Folder 的 List
+      description: |
+        回傳直接掛在 Space 下（不屬於任何 Folder）的 List 清單（不含封存）。
+        clickup-dashboard 在取完 Folder 內的 List 之後，再呼叫此端點補齊無 Folder 的 List。
+      parameters:
+        - $ref: "#/components/parameters/spaceId"
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["false", "true"]
+            default: "false"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCollection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Tasks ────────────────────────────────────────────────────────────────────
+  /list/{listId}/task:
+    get:
+      operationId: getTasksInList
+      tags: [Tasks]
+      summary: 取得 List 內所有 Task
+      description: |
+        回傳指定 List 下的 Task 清單，clickup-dashboard 以下列固定參數呼叫：
+        - `archived=false`
+        - `include_closed=true`（含已關閉任務）
+        - `subtasks=true`（含子任務）
+        - `page=0`（固定第一頁）
+
+        每個 Task 物件會被附上 `listId`、`listName`、`spaceId`、`spaceName`
+        四個前端自行注入的欄位，方便篩選與顯示。
+      parameters:
+        - $ref: "#/components/parameters/listId"
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["false", "true"]
+            default: "false"
+        - name: include_closed
+          in: query
+          description: 是否包含狀態為 closed 的任務
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
+            default: "true"
+        - name: subtasks
+          in: query
+          description: 是否包含子任務
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
+            default: "true"
+        - name: page
+          in: query
+          description: 分頁頁碼（0-based），dashboard 固定取第 0 頁
+          required: false
+          schema:
+            type: string
+            default: "0"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskList"
+              example:
+                tasks:
+                  - id: "abc123"
+                    name: "實作登入功能"
+                    status:
+                      status: "in progress"
+                      color: "#3b82f6"
+                      type: "inprogress"
+                      orderindex: 1
+                    priority:
+                      id: "2"
+                      priority: "high"
+                      color: "#f97316"
+                      orderindex: "2"
+                    assignees:
+                      - id: 99
+                        username: "alice"
+                        email: "alice@example.com"
+                        profilePicture: null
+                    due_date: "1735689600000"
+                    url: "https://app.clickup.com/t/abc123"
+                    parent: null
+                    subtasks: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+# ── Components ────────────────────────────────────────────────────────────────
+components:
+
+  securitySchemes:
+    ApiToken:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: |
+        ClickUp Personal API Token。
+        取得方式：ClickUp → 頭像 → Settings → Apps → API Token
+
+  parameters:
+    teamId:
+      name: teamId
+      in: path
+      required: true
+      description: Workspace（Team）ID
+      schema:
+        type: string
+      example: "1234567"
+
+    spaceId:
+      name: spaceId
+      in: path
+      required: true
+      description: Space ID
+      schema:
+        type: string
+      example: "11111"
+
+    folderId:
+      name: folderId
+      in: path
+      required: true
+      description: Folder ID
+      schema:
+        type: string
+      example: "22222"
+
+    listId:
+      name: listId
+      in: path
+      required: true
+      description: List ID
+      schema:
+        type: string
+      example: "33333"
+
+  responses:
+    Unauthorized:
+      description: API Token 無效或未提供
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            err: "Token invalid"
+            ECODE: "OAUTH_025"
+
+    NotFound:
+      description: 資源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            err: "Team not found"
+            ECODE: "ITEM_028"
+
+  schemas:
+
+    # ── Workspace ─────────────────────────────────────────────────────────────
+    WorkspaceList:
+      type: object
+      required: [teams]
+      properties:
+        teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/Workspace"
+
+    Workspace:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          description: Workspace ID
+          example: "1234567"
+        name:
+          type: string
+          description: Workspace 名稱
+          example: "My Company"
+        color:
+          type: string
+          nullable: true
+          example: "#7B68EE"
+        avatar:
+          type: string
+          nullable: true
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+
+    Member:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+
+    # ── Space ─────────────────────────────────────────────────────────────────
+    SpaceList:
+      type: object
+      required: [spaces]
+      properties:
+        spaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/Space"
+
+    Space:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          example: "11111"
+        name:
+          type: string
+          example: "Engineering"
+        private:
+          type: boolean
+          default: false
+        statuses:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+
+    # ── Folder ────────────────────────────────────────────────────────────────
+    FolderList:
+      type: object
+      required: [folders]
+      properties:
+        folders:
+          type: array
+          items:
+            $ref: "#/components/schemas/Folder"
+
+    Folder:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          example: "22222"
+        name:
+          type: string
+          example: "Q2 Projects"
+        orderindex:
+          type: integer
+        lists:
+          type: array
+          items:
+            $ref: "#/components/schemas/List"
+
+    # ── List ──────────────────────────────────────────────────────────────────
+    ListCollection:
+      type: object
+      required: [lists]
+      properties:
+        lists:
+          type: array
+          items:
+            $ref: "#/components/schemas/List"
+
+    List:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          example: "33333"
+        name:
+          type: string
+          example: "Backend"
+        orderindex:
+          type: integer
+        status:
+          nullable: true
+          $ref: "#/components/schemas/Status"
+        priority:
+          nullable: true
+          $ref: "#/components/schemas/Priority"
+
+    # ── Task ──────────────────────────────────────────────────────────────────
+    TaskList:
+      type: object
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Task"
+
+    Task:
+      type: object
+      required: [id, name]
+      description: |
+        ClickUp Task 物件。前端額外注入以下欄位（非 API 原生）：
+        - `listId` — 所屬 List ID
+        - `listName` — 所屬 List 名稱
+        - `spaceId` — 所屬 Space ID
+        - `spaceName` — 所屬 Space 名稱
+      properties:
+        id:
+          type: string
+          example: "abc123"
+        name:
+          type: string
+          description: 任務名稱
+          example: "實作登入功能"
+        status:
+          $ref: "#/components/schemas/Status"
+        priority:
+          nullable: true
+          $ref: "#/components/schemas/Priority"
+        assignees:
+          type: array
+          description: 指派的成員清單（最多顯示 3 位）
+          items:
+            $ref: "#/components/schemas/User"
+        due_date:
+          type: string
+          nullable: true
+          description: 截止日（Unix 毫秒時間戳記，字串格式）
+          example: "1735689600000"
+        url:
+          type: string
+          nullable: true
+          description: 任務在 ClickUp 上的原始連結
+          example: "https://app.clickup.com/t/abc123"
+        parent:
+          type: string
+          nullable: true
+          description: 父任務 ID（子任務才有值）
+          example: null
+        subtasks:
+          type: array
+          description: 直屬子任務清單（需帶 subtasks=true 才回傳）
+          items:
+            $ref: "#/components/schemas/Task"
+        # 前端注入欄位（非 API 原生）
+        listId:
+          type: string
+          description: "[前端注入] 所屬 List ID"
+          example: "33333"
+        listName:
+          type: string
+          description: "[前端注入] 所屬 List 名稱"
+          example: "Backend"
+        spaceId:
+          type: string
+          description: "[前端注入] 所屬 Space ID"
+          example: "11111"
+        spaceName:
+          type: string
+          description: "[前端注入] 所屬 Space 名稱"
+          example: "Engineering"
+
+    # ── 共用小型 Schema ───────────────────────────────────────────────────────
+    Status:
+      type: object
+      required: [status, type]
+      properties:
+        id:
+          type: string
+          example: "s1"
+        status:
+          type: string
+          description: 狀態名稱（如 "to do", "in progress", "done"）
+          example: "in progress"
+        color:
+          type: string
+          description: 狀態顯示顏色（Hex）
+          example: "#3b82f6"
+        type:
+          type: string
+          description: |
+            ClickUp 內部狀態類型，dashboard 以此判斷「完成」狀態：
+            - `open` — 未開始
+            - `inprogress` — 進行中
+            - `custom` — 自訂
+            - `closed` / `done` — 視為已完成
+          enum: [open, inprogress, custom, closed, done, review]
+          example: inprogress
+        orderindex:
+          type: integer
+          description: 排序索引
+          example: 1
+
+    Priority:
+      type: object
+      properties:
+        id:
+          type: string
+          description: 優先級 ID（1=緊急、2=高、3=普通、4=低）
+          enum: ["1", "2", "3", "4"]
+          example: "2"
+        priority:
+          type: string
+          description: 優先級名稱
+          enum: [urgent, high, normal, low, none]
+          example: high
+        color:
+          type: string
+          example: "#f97316"
+        orderindex:
+          type: string
+          example: "2"
+
+    User:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+          example: 99
+        username:
+          type: string
+          example: "alice"
+        email:
+          type: string
+          format: email
+          example: "alice@example.com"
+        profilePicture:
+          type: string
+          nullable: true
+          description: 頭像圖片 URL
+
+    Error:
+      type: object
+      properties:
+        err:
+          type: string
+          description: 錯誤訊息
+          example: "Token invalid"
+        ECODE:
+          type: string
+          description: ClickUp 內部錯誤代碼
+          example: "OAUTH_025"
